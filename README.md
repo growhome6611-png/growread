@@ -1,0 +1,36 @@
+# GrowRead V6 — hướng dẫn triển khai và sử dụng
+
+Phiên bản 6.0.0 là bản nâng cấp trực tiếp V2. Giữ nguyên tên cơ sở dữ liệu IndexedDB và khóa cache âm thanh, nên cập nhật cùng origin sẽ giữ dữ liệu. Nếu đổi tên miền, dữ liệu cũ không tự chuyển; hãy đồng bộ từ bản có hỗ trợ Drive. V1/V2 chưa có Drive.
+
+## 1. GitHub và Vercel
+
+1. Tạo repository riêng `growread` (khuyến nghị Private) tại https://github.com/new. Không ghi vào repo eReader hoặc SiteCam.
+2. Giải nén ZIP và tải toàn bộ **nội dung** thư mục, gồm `public`, `api`, `scripts`, `tests`, `package.json`, `vercel.json`, `.gitignore`, `.env.example`, `README.md`, lên nhánh `main`. Không tải tệp chứa khóa API.
+3. Tại https://vercel.com/new chọn Import Git Repository, chọn `growread`. Framework Preset: Other; Root Directory: thư mục gốc; Install Command: `npm install`; Build Command: `npm run build`; Output Directory: `public` (đã ghi trong vercel.json). Deploy.
+4. Mở URL Vercel trả về, kiểm tra sách mẫu, sau đó thêm vào màn hình chính (Chrome Android: menu > Cài đặt ứng dụng / Thêm vào màn hình chính; Safari iOS: Share > Add to Home Screen).
+5. Mỗi lần cập nhật main, Vercel Git integration sẽ tạo deployment mới. Không đổi domain nếu muốn giữ IndexedDB trên thiết bị.
+
+## 2. Gemini
+
+Vào Cài đặt ứng dụng, nhập khóa Google AI Studio của bạn (https://aistudio.google.com/api-keys). Khóa chỉ nằm trong phiên trang, được gửi qua HTTPS tới server cùng đoạn văn bản cần xử lý rồi tới Google. Không lưu khóa vào Drive hoặc IndexedDB. Nếu dùng khóa máy chủ, đặt `GEMINI_API_KEY` và `APP_PASSWORD` trong Vercel > Settings > Environment Variables, rồi redeploy; ứng dụng yêu cầu mật khẩu trước khi dùng khóa chung. Không đưa bí mật vào GitHub. TTS giữ nguyên 2 mô hình V2. Phân tích/dịch mặc định `gemini-3.8-flash`, có thể thay model trong hộp Học ngoại ngữ. Tạo âm thanh và dịch có thể tính phí; kiểm tra hạn mức trong AI Studio. Đọc và nghe đoạn đã tải không gọi lại Gemini. Chỉ xử lý sách có quyền sử dụng.
+
+## 3. Google Drive OAuth (V3/V4)
+
+1. Google Cloud Console: tạo/chọn dự án, bật Google Drive API; cấu hình Google Auth Platform (consent screen), thêm email làm test user nếu ứng dụng ở Testing.
+2. Tạo OAuth client loại **Web application**. Authorized JavaScript origins: nhập chính xác URL gốc của bản Vercel, ví dụ `https://<project>.vercel.app` (không có đường dẫn). Thêm origin khác nếu dùng domain riêng. Luồng token popup không cần redirect URI hay client secret.
+3. Sao chép Client ID dạng `...apps.googleusercontent.com` vào GrowRead > Google Drive. Bấm Kết nối, cấp quyền dữ liệu ứng dụng `drive.appdata`. Client ID là định danh công khai; không nhập client secret. Token ngắn hạn chỉ giữ trong bộ nhớ, hết hạn thì kết nối lại.
+4. Bấm Đồng bộ thư viện & âm thanh. Dữ liệu trong `appDataFolder`, không hiện như thư mục thông thường trên Drive. Chỉ cùng ứng dụng OAuth và cùng tài khoản mới khôi phục được. Thiết bị mới dùng cùng ID rồi đồng bộ.
+5. V6 lưu văn bản đã trích xuất, mục lục, bản dịch, ghi chú, vị trí đọc/nghe, âm thanh WAV từng đoạn và Flashcard. Không sao lưu file Word/EPUB nguyên bản, thống kê hoặc cài đặt. Không chuyển đổi lại âm thanh đã có cùng khóa cache.
+
+**Giới hạn đồng bộ:** thủ công, không phải realtime; mỗi sách chọn phiên bản có `updatedAt` mới hơn (thời gian thiết bị), có thể mất chỉnh sửa đồng thời trên hai máy. Hãy đồng bộ trước và sau khi đổi thiết bị, tránh chỉnh sửa cùng sách cùng lúc. Xóa sách cục bộ không xóa bản sao Drive; sách có thể xuất hiện lại khi đồng bộ. Flashcard xóa được đánh dấu tombstone để tránh phục hồi, nhưng sách/ghi chú chưa có tombstone. Không có mã hóa đầu cuối ngoài bảo mật của Drive. Đồng bộ âm thanh có thể tốn dung lượng và dữ liệu mạng; nếu token hết hạn hãy kết nối lại và tiếp tục. Không xóa bản gốc khỏi thiết bị chỉ vì đã bấm đồng bộ; kiểm tra phục hồi trước.
+
+## 4. Song ngữ và Flashcard (V5/V6)
+
+Mở sách, chọn chương, bấm Trung/EN → Việt để dịch các đoạn chưa dịch. Nút Song ngữ bật/tắt bản dịch. Dịch lưu theo đoạn TTS và không sửa văn bản gốc. Bản dịch AI có thể sai; kiểm tra câu quan trọng. Giọng đọc hiện đọc **nguyên văn**, không đọc bản dịch. Chọn từ/câu trong sách hoặc nhập trực tiếp ở Tra từ / phân tích. Kết quả tra từ, ngữ pháp và nghĩa có thể lưu vào Flashcard; ôn ở thư viện. Học lại sau 10 phút; đã nhớ theo các khoảng 1, 3, 7, 14, 30 ngày. Đồng bộ thẻ theo ID và timestamp.
+
+## 5. Kiểm thử và phạm vi
+
+`npm test` chạy kiểm thử Node; `npm install && npm run build` chuẩn bị thư viện MP3; `npm start` mở local tại http://localhost:3000. Bản này có 14 kiểm thử đơn vị/mô phỏng, không thay thế kiểm thử trên điện thoại, Gemini thật, Google OAuth thật hoặc Vercel. File Word cũ `.doc`, EPUB DRM, sách ảnh scan và bố cục phức tạp không hỗ trợ đầy đủ. Hẹn giờ khi khóa màn hình phụ thuộc hệ điều hành. Chỉ hỗ trợ xuất MP3/WAV theo chương khi đã tạo đầy đủ âm thanh.
+
+Tài liệu OAuth: https://developers.google.com/identity/oauth2/web/guides/use-token-model
+Tài liệu Drive: https://developers.google.com/workspace/drive/api/guides/appdata

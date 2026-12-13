@@ -1,7 +1,0 @@
-import {chunksFor} from './parser.js';
-// Match the exact V1 chunk offsets without altering the cached transcript.
-export function blockSegments(chapter){const chunks=chunksFor(chapter),out=[];let offset=0,index=0,end=chunks[0]?.length||0;for(const b of chapter.blocks){const pieces=[];let pos=0;while(pos<b.text.length){while(index<chunks.length-1&&offset+pos>=end)end+=chunks[++index].length;const n=Math.min(b.text.length-pos,end-offset-pos);if(n<=0)throw Error('Invalid chunk boundary');pieces.push({index,text:b.text.slice(pos,pos+n)});pos+=n;}out.push({...b,pieces});offset+=b.text.length+2;}return out;}
-export function dayKey(d=new Date()){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
-export function periodTotals(stats,days,now=new Date()){let read=0,listen=0;for(let i=0;i<days;i++){const d=new Date(now.getFullYear(),now.getMonth(),now.getDate()-i);const s=stats[dayKey(d)]||{};read+=s.read||0;listen+=s.listen||0;}return {read,listen};}
-export function pcmBlock(data,channels,start,n){const v=new DataView(data.buffer,data.byteOffset,data.byteLength),left=new Int16Array(n),right=channels===2?new Int16Array(n):undefined;for(let i=0;i<n;i++){left[i]=v.getInt16((start+i)*channels*2,true);if(right)right[i]=v.getInt16(((start+i)*2+1)*2,true);}return [left,right];}
-export function remaining(deadline,now=Date.now()){return Math.max(0,Math.ceil((deadline-now)/1000));}

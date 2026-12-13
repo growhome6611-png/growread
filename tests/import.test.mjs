@@ -1,0 +1,10 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {identifyBook,importChapters,naturalFiles,profile,sameProfile,conversionCounts} from '../public/import-core.js';
+const file=(name,type,bytes)=>({name,type,size:bytes.length,slice:(s,e)=>({arrayBuffer:async()=>Uint8Array.from(bytes.slice(s,e)).buffer})});
+test('extensionless DOCX',async()=>assert.equal((await identifyBook(file('1','application/octet-stream',[80,75,3,4]),async()=>({has:n=>n==='word/document.xml'}))).kind,'docx'));
+test('extensionless EPUB',async()=>assert.equal((await identifyBook(file('1','',[80,75,3,4]),async()=>({has:n=>n==='META-INF/container.xml'}))).kind,'epub'));
+test('TXT from MIME',async()=>assert.equal((await identifyBook(file('2','text/plain',[65,66]),null)).kind,'txt'));
+test('reject unknown binary',async()=>assert.rejects(identifyBook(file('2','application/octet-stream',[0,1,2,3]),null)));
+test('single import preserves headings',()=>{const c=[{blocks:[{text:'a',heading:true}]},{blocks:[{text:'b'}]}];assert.deepEqual(importChapters(c,'name','single'),[{title:'name',blocks:c.flatMap(x=>x.blocks)}]);assert.equal(importChapters(c,'name','auto'),c);});
+test('natural ordering',()=>assert.deepEqual(naturalFiles([{name:'10'},{name:'2'},{name:'1'}]).map(x=>x.name),['1','2','10']));
+test('resume counts actual cached chunks',()=>{const n=conversionCounts({},[0,1],{},(_,c)=>c?['c']:['a','b'],(_,c,i)=>c+':'+i,k=>k==='0:0'||k==='1:0');assert.deepEqual(n,{total:3,ready:2,missing:1,next:{chapter:0,chunk:1}});});
+test('job profile does not store API key',()=>{const p=profile({model:'m',voice:'v',style:'s',key:'secret'});assert.deepEqual(p,{model:'m',voice:'v',style:'s'});assert(sameProfile(p,{model:'m',voice:'v',style:'s'}));});

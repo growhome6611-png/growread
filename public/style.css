@@ -19,3 +19,5 @@ main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}#bottomnav{position
 .drivefolderactions{margin:12px 0}.drivefolderactions a[hidden]{display:none!important}#driveuploadlabel{overflow-wrap:anywhere}#driveuploadprogress{width:100%}
 
 .quota-info,#queueusage{white-space:pre-line;font-size:12px;line-height:1.6}#quotacustom[hidden]{display:none!important}
+
+#cloudvoicecontrols[hidden],#geministyle[hidden],#geminiextra[hidden]{display:none!important}#cloudvoicecontrols{margin:10px 0}#cloudvoicecontrols button{margin-top:8px}

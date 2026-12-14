@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {folderUrl,visibleSections} from '../public/drive.js';
+test('V7.0.1 visible folder layout and safe Drive link',()=>{assert.deepEqual(Object.values(visibleSections),['01. Tài liệu gốc','02. Sách nói','03. Ghi chú','04. Sao lưu']);assert.equal(folderUrl('abc_123-xyz'),'https://drive.google.com/drive/folders/abc_123-xyz');assert.throws(()=>folderUrl('https://evil.test'));assert.throws(()=>folderUrl(''));});

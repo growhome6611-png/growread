@@ -1,0 +1,4 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {voices,voiceCatalog,validVoiceId} from '../public/voices.js';import {voices as serverVoices,makePayload} from '../api/tts.js';
+test('30 official voices with matching server list',()=>{assert.equal(voices.length,30);assert.equal(new Set(voices).size,30);assert.deepEqual(serverVoices,voices);for(const n of ['Achird','Algenib','Algieba','Alnilam','Kore','Zubenelgenubi'])assert(voiceCatalog[n]);});
+test('valid voice ids and reject keys or unsafe values',()=>{for(const s of ['Kore','voice_sample123','en-US-example'])assert(validVoiceId(s));for(const s of ['','voicekey_secret','AIzaExample','Authoritative Advisor 1','x|y','x/y',null])assert(!validVoiceId(s));});
+test('extended voice id forwarded unchanged',()=>assert.equal(makePayload('Xin chào','gemini-3.8-flash-tts','voice_sample123','natural').generation_config.speech_config[0].voice,'voice_sample123'));

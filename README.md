@@ -34,3 +34,12 @@ Mở sách, chọn chương, bấm Trung/EN → Việt để dịch các đoạn
 
 Tài liệu OAuth: https://developers.google.com/identity/oauth2/web/guides/use-token-model
 Tài liệu Drive: https://developers.google.com/workspace/drive/api/guides/appdata
+
+
+## GrowRead V7.0
+
+- Library collections group existing documents without altering book IDs or cached audio keys. Archive is reversible.
+- Conversion queue is local to each device; jobs resume missing chunks, pause on API errors, and can export a chapter MP3 from cached WAVs without another Gemini request.
+- In Drive settings reconnect the same account/client ID, then confirm one manual sync to bind the account. Optional automatic backup uploads finished chunks while the app is open, and reconciles library revisions when idle. Wi-Fi-only skips automatic transfers if the browser cannot identify the connection type. No background conversion or silent OAuth refresh is guaranteed.
+- Optional visible exports use the additional `drive.file` scope. Originals imported before V7 cannot be reconstructed; reimport only if necessary. Visible originals/MP3 are independent files; private appDataFolder audio remains the source for cross-device playback. Archive preserves data and does not delete visible exports.
+- Tests run before the Vercel build. Live OAuth and Gemini require testing by the account owner.

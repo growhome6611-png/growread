@@ -32,7 +32,7 @@
       ]
     }
   ],
-  "buildCommand": "npm run build",
+  "buildCommand": "npm test && npm run build",
   "installCommand": "npm install",
   "framework": null,
   "rewrites": [

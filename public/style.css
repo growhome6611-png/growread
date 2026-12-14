@@ -17,3 +17,5 @@ main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}#bottomnav{position
 .quicktools .cloudlabel{font-size:9px;white-space:normal;line-height:1.2}#bottomnav[hidden]{display:none!important}#books[inert]{opacity:.7}#reader{padding-bottom:75px}#bookdialog .actions{margin-top:12px}
 
 .drivefolderactions{margin:12px 0}.drivefolderactions a[hidden]{display:none!important}#driveuploadlabel{overflow-wrap:anywhere}#driveuploadprogress{width:100%}
+
+.quota-info,#queueusage{white-space:pre-line;font-size:12px;line-height:1.6}#quotacustom[hidden]{display:none!important}

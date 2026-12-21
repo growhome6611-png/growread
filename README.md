@@ -1,4 +1,16 @@
-# GrowRead V7.0.5 — Đọc và nghe sách
+# GrowRead V7.0.6 — Đọc và nghe sách
+
+## Tăng tốc Google Cloud Text-to-Speech
+
+Trong thẻ **Text-to-Speech**, chọn đúng giọng đã sử dụng. Chọn **Tiếp tục chuyển đổi** cho sách đang làm dở. Mỗi đoạn đã có WAV cùng giọng được dùng lại. Trước khi xác nhận, hãy xem số đoạn, ký tự còn lại và số lượt dự kiến.
+
+- **Nhanh · 2 lượt song song** là chế độ mặc định. Ứng dụng ghép các đoạn liền nhau chưa có âm thanh trong cùng chương, tối đa 5.000 byte UTF-8 mỗi yêu cầu. Hai lượt có thể chạy đồng thời. Thời điểm gửi vẫn cách nhau ít nhất một giây.
+- **Gom đoạn · tuần tự** dùng cùng cách chia và chỉ chạy một lượt mỗi lần. Có thể chọn khi mạng yếu hoặc thiết bị ít bộ nhớ.
+- **Từng đoạn gốc** giữ cách gửi từng đoạn đọc cho phần chưa có âm thanh.
+
+Chế độ được lưu cho thiết bị và áp dụng cả khi chuyển bằng hàng đợi. Khi tạm dừng hoặc chạm hạn mức, ứng dụng ngừng gửi lượt mới và chờ các lượt đang xử lý để lưu kết quả. Tệp WAV hoặc MP3 được ghép theo thứ tự văn bản. Nếu máy chủ yêu cầu chia nhỏ, số lượt thực tế có thể tăng. Các giới hạn của Gemini vẫn độc lập.
+
+[Giới hạn Google Cloud Text-to-Speech](https://docs.cloud.google.com/text-to-speech/quotas)
 
 ## Tạo giọng Gemini cho tài liệu dài
 

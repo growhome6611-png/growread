@@ -10,4 +10,34 @@ export function writeCloudKey(storage,key){const v=String(key||'').trim();if(!v|
 export function removeCloudKey(storage){storage.removeItem(CLOUD_KEY);}
 export function cloudRequestState(state,text,now=Date.now()){const u=usageEntry(state,CLOUD_MODEL,now),until=Math.max(u.blockedUntil,u.last+1000);if(until>now)return {ok:false,kind:u.blockedUntil>now?'remote':'wait',until,state};return {ok:true,kind:'ready',until:now,state:{...state,[CLOUD_MODEL]:{...u,calls:u.calls+1,chars:u.chars+[...String(text)].length,last:now,blockedUntil:0,kind:''}}};}
 export function cloudSample(lang){return lang==='cmn-CN'?'你好！祝你阅读愉快，不断学习新的知识。':lang.startsWith('en-')?'Hello! Enjoy your reading, and keep learning something new every day.':'Xin chào! Chúc bạn có những phút giây đọc sách và học hỏi thật bổ ích.';}
-export const cloudTextBytes=text=>new TextEncoder().encode(String(text)).length;
+export const CLOUD_MAX_BYTES=5000;
+const encoder=new TextEncoder();
+export const cloudTextBytes=text=>encoder.encode(String(text)).length;
+export const cloudMode=value=>['fast','serial','single'].includes(value)?value:'fast';
+
+// All workers share the existing Cloud quota lock. Stop taking new work on
+// the first error, but let in-flight WAVs reach IndexedDB before unlocking.
+export async function runCloudBatch(items,mode,shouldStop,convert,onSaved) {
+  let cursor=0,done=0,failure=null,replan=false;
+  const halted=()=>!!failure||replan||shouldStop();
+  async function worker(){
+    while(!halted() && cursor<items.length) {
+      const item=items[cursor++];
+      if(item.ready) continue;
+      try {
+        const result=await convert(item,halted);
+        if(result.replan){replan=true;return;}
+        done+=item.end-item.start;
+        onSaved(item);
+      } catch(err) {
+        if(err?.paused && halted()) return;
+        if(!failure || err?.status===429) failure=err;
+        return;
+      }
+    }
+  }
+  const workers=mode==='fast'?2:1;
+  await Promise.all(Array.from({length:workers},worker));
+  if(failure) throw failure;
+  return {done,replan};
+}

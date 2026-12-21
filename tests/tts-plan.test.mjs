@@ -44,7 +44,8 @@ test('presets, legacy coordinates and independent Cloud requests',()=>{
   assert.equal(key(0),'book|0|0|'+gemini.model+'|Kore|natural');
   save(plan()[0].key);
   assert.ok(plan()[0].ready);
-  assert.equal(plan(6000,cloud).length,chunks.length);
+  assert.equal(plan('single',cloud).length,chunks.length);
+  assert.ok(plan(5000,cloud).length<chunks.length);
   assert.ok(plan(6000,cloud).every(i=>!i.ready));
   assert.ok(plan(6000,{...gemini,voice:'Puck'}).every(i=>!i.ready));
 });

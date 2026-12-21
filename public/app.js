@@ -1,6 +1,6 @@
 import {geminiLimit,indexSpan,planChapter,planSummary,itemAt} from './tts-plan.js';
 import {PROVIDERS,providerFor,providerTitle,profileId,defaultProfiles,providerJob,setProviderJob,cachedProfiles,chooseProviderProfile,savedPosition,storePosition,finalProvider} from './provider-tabs.js';
-import {CLOUD_MODEL,CLOUD_LANGS,isCloud,voiceLanguage,cloudVoices,cleanCloudVoices,readCloudKey,writeCloudKey,removeCloudKey,cloudRequestState,cloudSample,cloudTextBytes} from './cloud-tts.js';
+import {CLOUD_MAX_BYTES,cloudMode,runCloudBatch,CLOUD_MODEL,CLOUD_LANGS,isCloud,voiceLanguage,cloudVoices,cleanCloudVoices,readCloudKey,writeCloudKey,removeCloudKey,cloudRequestState,cloudSample,cloudTextBytes} from './cloud-tts.js';
 import {MODELS,chunkSize,normalizedLimits,usageEntry,quotaDecision,reserveUsage,blockUsage,nextReset,quotaError} from './quota-core.js';
 import {orderBooks,normalizeQueue,queueMove,reconcileBook,networkAllowed,safeFilename,finalKey} from './workspace-core.js';
 import {fileGet,filePut,fileKeys,fileDelete} from './file-store.js';
@@ -49,12 +49,15 @@ function parts(b=book,c=ci) {
   if (!partsCache.has(chapter)) partsCache.set(chapter,chunksFor(chapter));
   return partsCache.get(chapter);
 }
+const cloudModeKey='growread-cloud-transfer';
+let transferMode=cloudMode(localStorage.getItem(cloudModeKey));
 const limitKey='growread-gemini-request-max';
 let requestMax=geminiLimit(localStorage.getItem(limitKey));
 const reducedLimits=new Map();
 function requestLimit(b,p) {
-  if(isCloud(p.model) || requestMax==='single') return 0;
-  return Math.min(Number(requestMax),reducedLimits.get(b.id+'|'+profileId(p))||Infinity);
+  const cloud=isCloud(p.model);
+  if((cloud?transferMode:requestMax)==='single') return 0;
+  return Math.min(cloud?CLOUD_MAX_BYTES:Number(requestMax),reducedLimits.get(b.id+'|'+profileId(p))||Infinity);
 }
 function plan(b=book,c=ci,p=pref) {
   return planChapter(b,c,p,parts(b,c),audioCache,requestLimit(b,p)||'single');
@@ -72,10 +75,19 @@ function syncLimits() {
   for(const id of ['importgemini','geminilimit']) $(id).value=requestMax;
 }
 syncLimits();
+$('cloudmode').value=transferMode;
+$('cloudmode').onchange=()=>{
+  transferMode=cloudMode($('cloudmode').value);
+  localStorage.setItem(cloudModeKey,transferMode);
+  if(book) {
+    reducedLimits.delete(book.id+'|'+profileId(pref));
+    renderSegments();
+  }
+};
 for(const id of ['importgemini','geminilimit']) $(id).onchange=()=>{
   requestMax=geminiLimit($(id).value);
   localStorage.setItem(limitKey,requestMax);
-  reducedLimits.clear();
+  for(const key of reducedLimits.keys()) if(!key.includes(CLOUD_MODEL)) reducedLimits.delete(key);
   syncLimits();
   if(book) renderSegments();
   else renderLibrary();
@@ -101,8 +113,16 @@ function renderChapter(){if(!book)return;$('chapters').value=ci;$('prevch').disa
 function showEstimate(summary) {
   const cloud=isCloud(pref.model);
   $('geminiplan').hidden=cloud;
-  if(cloud) return;
+  $('cloudplan').hidden=!cloud;
   const limit=requestLimit(book,pref);
+  if(cloud) {
+    const size=limit?'Tối đa '+number(limit)+' byte/lượt':'Từng đoạn gốc';
+    $('cloudestimate').textContent=summary.requests?
+      (book.chapters.length>1?'Cả sách · ':'')+summary.missing+' đoạn còn lại · '+
+      number(summary.chars)+' ký tự · dự kiến '+summary.requests+' lượt. '+size+'.':
+      'Đủ âm thanh · không cần gọi thêm Cloud TTS';
+    return;
+  }
   const d=quotaDecision(usage,quotaSettings,pref.model);
   const left=d.limit.rpd?Math.max(0,d.limit.rpd-d.u.calls):null;
   const detail=$('geminiestimate');
@@ -145,7 +165,8 @@ function renderConversion() {
   showEstimate(summary);
   $('conversioninfo').textContent=lines.join(' ');
 }
-function renderSegments(){
+const segmentTags=new Map();
+function renderSegments(savedItem=null){
   if(!book)return;
   showReaderTabs();
   renderConversion();
@@ -153,18 +174,26 @@ function renderSegments(){
   const current=itemAt(items,si);
   const {ready:count}=planSummary([[ci,items]]);
   $('nowtext').textContent='Phần '+(ci+1)+' · Đoạn '+(current?range(current):si+1)+'/'+chunks.length;
-  $('audioinfo').textContent=pref.voice+' · '+modelLabel(pref.model)+' · '+count+'/'+chunks.length+' đoạn';
+  $('audioinfo').textContent=pref.voice+(isCloud(pref.model)?'':' · '+modelLabel(pref.model))+' · '+count+'/'+chunks.length+' đoạn';
   $('progress').max=chunks.length;
   $('progress').value=count;
   $('export').disabled=$('exportmp3').disabled=$('make').disabled=busy||exporting;
   if(count!==chunks.length) $('export').disabled=$('exportmp3').disabled=true;
   else $('make').disabled=true;
   $('all').disabled=busy||exporting;
+  // Avoid recreating hundreds of rows for each completed request.
+  if(savedItem && busy){
+    const tag=segmentTags.get(savedItem.key);
+    if(tag){tag.className='ready';tag.textContent='✓';}
+    return;
+  }
+  segmentTags.clear();
   $('segments').replaceChildren();
   for(const item of items){
     const row=document.createElement('div');
     row.className='segment'+(item===current?' current':'');
     const tag=document.createElement('span');
+    segmentTags.set(item.key,tag);
     tag.className=item.ready?'ready':'';
     tag.textContent=item.ready?'✓':'○';
     const btn=document.createElement('button');
@@ -181,7 +210,16 @@ function position(time=0){if(!book)return;book.position={chapter:ci,chunk:si,tim
 function chapter(i,keep=false){if(busy||exporting||!book||i<0||i>=book.chapters.length)return;clearAudio();ci=i;si=0;selected=0;book.position={chapter:ci,chunk:0,time:0,scroll:0};saveBook().catch(report);renderChapter();if(!keep)window.scrollTo(0,0);status('');}
 $('chapters').onchange=()=>{if(busy||exporting){$('chapters').value=ci;return;}chapter(Number($('chapters').value));};act('prevch',()=>chapter(ci-1));act('nextch',()=>chapter(ci+1));act('back',async()=>{await navigate('library');});window.addEventListener('scroll',()=>{if(book&&mode==='read'){clearTimeout(scrollTimer);scrollTimer=setTimeout(()=>{if(book&&mode==='read')position(audio.currentTime||book.position.time||0);},250);}});
 act('theme',()=>{pref.dark=!pref.dark;savePref();});act('smaller',()=>{pref.font=Math.max(14,pref.font-1);savePref();});act('bigger',()=>{pref.font=Math.min(32,pref.font+1);savePref();});$('speed').onchange=()=>{pref.speed=Number($('speed').value);savePref();};act('settings',()=>{if(busy||exporting||queueRunning||syncing||importing||visibleBusy){toast('Tạm dừng công việc trước khi đổi cài đặt.');return;}$('key').value=activeKey;$('password').value=activePassword;$('cloudkey').value=activeCloudKey;hideKey();hideCloudKey();keyState();cloudKeyState();$('model').value=pref.model;renderVoices(pref.voice,pref.model);$('style').value=isCloud(pref.model)?'natural':pref.style;fillQuotaSettings();$('config').returnValue='';$('config').showModal();});$('config').addEventListener('close',()=>{hideKey();hideCloudKey();$('sampleaudio').pause();if($('config').returnValue!=='save'){$('key').value=activeKey;$('password').value=activePassword;$('cloudkey').value=activeCloudKey;return;}activeCloudKey=$('cloudkey').value.trim();activeKey=$('key').value.trim();activePassword=$('password').value;saveQuotaSettings();const p={model:$('model').value,voice:$('voice').value,style:isCloud($('model').value)?'natural':$('style').value};const provider=providerFor(p.model);if(!provider)return;ttsDefaults={...ttsDefaults,[provider]:p};localStorage.setItem('growread-provider-defaults',JSON.stringify(ttsDefaults));if(isCloud(p.model)){cloudVoiceChoice=p.voice;localStorage.setItem('growread-cloud-voice',p.voice);}else{geminiVoiceChoice=p.voice;localStorage.setItem('growread-gemini-voice',p.voice);}if(book){activateProfile(p);book.ttsProfiles={...book.ttsProfiles,[provider]:profile(pref)};book.ttsLastProvider=provider;saveBook().catch(report);showReaderTabs();renderSegments();}else useProfile(p);});
-async function request(text,p=pref,preview=false,shouldStop=()=>false){const cloud=isCloud(p.model);const key=cloud?(preview?$('cloudkey').value.trim():activeCloudKey):(preview?$('key').value.trim():activeKey),password=cloud?'':preview?$('password').value:activePassword;if(!key&&!password)throw Error(cloud?'Nhập Google Cloud TTS API key trong Cài đặt.':'Nhập Gemini API key hoặc mật khẩu ứng dụng trong Cài đặt.');await waitQuota(p.model,text,preview,shouldStop);const response=await fetch('/api/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,model:p.model,voice:p.voice,style:p.style,key,password})});if(!response.ok){let msg='Không thể tạo âm thanh (HTTP '+response.status+')',body={};try{body=await response.json();msg=body.error||msg;}catch{}if(response.status===429){const kind=!cloud&&body.quotaKind==='daily'?'daily':'remote';const until=await rememberQuotaBlock(p.model,kind,body.retryAfterSeconds);throw quotaError(msg+' Có thể thử lại sau '+formatReset(until)+'.',until,kind);}const err=Error(msg);err.status=response.status;throw err;}let b=await response.blob();if((response.headers.get('Content-Type')||'').includes('application/x-growread-wav-gzip')){if(!globalThis.DecompressionStream)throw Error('Trình duyệt không hỗ trợ giải nén audio dài.');const buf=await new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();if(Number(response.headers.get('X-GrowRead-Wav-Bytes'))!==buf.byteLength)throw Error('Audio tải về chưa đầy đủ.');b=new Blob([buf],{type:'audio/wav'});}const expected=Number(response.headers.get('X-GrowRead-Wav-Bytes'));
+// Serialize just the quota reservations so two workers cannot race the next
+// slot. Downloads and synthesis can still overlap.
+let cloudTurn=Promise.resolve();
+function waitForTurn(model,text,preview,shouldStop) {
+  if(!isCloud(model)) return waitQuota(model,text,preview,shouldStop);
+  const turn=cloudTurn.then(()=>waitQuota(model,text,preview,shouldStop));
+  cloudTurn=turn.catch(()=>{});
+  return turn;
+}
+async function request(text,p=pref,preview=false,shouldStop=()=>false){const cloud=isCloud(p.model);const key=cloud?(preview?$('cloudkey').value.trim():activeCloudKey):(preview?$('key').value.trim():activeKey),password=cloud?'':preview?$('password').value:activePassword;if(!key&&!password)throw Error(cloud?'Nhập Google Cloud TTS API key trong Cài đặt.':'Nhập Gemini API key hoặc mật khẩu ứng dụng trong Cài đặt.');await waitForTurn(p.model,text,preview,shouldStop);const response=await fetch('/api/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,model:p.model,voice:p.voice,style:p.style,key,password})});if(!response.ok){let msg='Không thể tạo âm thanh (HTTP '+response.status+')',body={};try{body=await response.json();msg=body.error||msg;}catch{}if(response.status===429){const kind=!cloud&&body.quotaKind==='daily'?'daily':'remote';const until=await rememberQuotaBlock(p.model,kind,body.retryAfterSeconds);throw quotaError(msg+' Có thể thử lại sau '+formatReset(until)+'.',until,kind);}const err=Error(msg);err.status=response.status;throw err;}let b=await response.blob();if((response.headers.get('Content-Type')||'').includes('application/x-growread-wav-gzip')){if(!globalThis.DecompressionStream)throw Error('Trình duyệt không hỗ trợ giải nén audio dài.');const buf=await new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();if(Number(response.headers.get('X-GrowRead-Wav-Bytes'))!==buf.byteLength)throw Error('Audio tải về chưa đầy đủ.');b=new Blob([buf],{type:'audio/wav'});}const expected=Number(response.headers.get('X-GrowRead-Wav-Bytes'));
 if(expected && b.size!==expected) throw Error('Tải âm thanh chưa đầy đủ. Hãy kiểm tra mạng và tiếp tục.');
 const wav=parseWav(await b.arrayBuffer());
 if(!wav.data.byteLength || wav.data.byteLength%(wav.fmt.channels*2)) throw Error('Âm thanh bị thiếu dữ liệu.');
@@ -190,7 +228,8 @@ let sampleUrl;act('sample',async()=>{$('sample').disabled=true;$('samplestatus')
 function pausedError(){const e=Error('Đã tạm dừng trước lượt gọi tiếp theo.');e.paused=true;return e;}
 // Keep completed WAVs intact. Shorten a rejected range along the original
 // reading boundaries; interrupted single-chunk fallback uses the V7.0.4 keys.
-async function ensure(b,c,item,p,shouldStop) {
+let lastCloudBackup=Promise.resolve();
+async function ensure(b,c,item,p,shouldStop,inCloudBatch=false) {
   if (shouldStop()) throw pausedError();
   const {key:k,text}=item;
   const saved=await get('audio',k);
@@ -200,7 +239,7 @@ async function ensure(b,c,item,p,shouldStop) {
   const recover=text.length>800 && audioCache.retry.has(k);
   let blob;
   const temporary=[];
-  if(!recover && !(cloud && cloudTextBytes(text)>5000)){
+  if(!recover && !(cloud && cloudTextBytes(text)>CLOUD_MAX_BYTES)){
     try {
       blob=await request(text,p,false,shouldStop);
     } catch(e) {
@@ -209,12 +248,14 @@ async function ensure(b,c,item,p,shouldStop) {
       await filePut({key:retryKey,bookId:b.id,kind:'tts-retry'});
       audioCache.retry.add(k);
       if(item.end>item.start+1) {
-        const smaller=Math.max(800,Math.floor(text.length/2));
-        reducedLimits.set(b.id+'|'+profileId(p),smaller);
+        const smaller=Math.max(800,Math.floor((cloud?cloudTextBytes(text):text.length)/2));
+        reducedLimits.set(b.id+'|'+profileId(p),Math.min(requestLimit(b,p),smaller));
       }
       if(e.status===504) throw Error(e.message+' Bấm Tiếp tục để dùng lượt ngắn hơn.');
       quotaStatus('Đoạn quá dài, đang chia nhỏ phần chưa tạo…',false);
       if(item.end>item.start+1) {
+        // Wait for the other request to settle before changing range boundaries.
+        if(inCloudBatch) return {replan:true};
         const smaller=itemAt(plan(b,c,p),item.start);
         if(!smaller || smaller.end>=item.end) throw e;
         return ensure(b,c,smaller,p,shouldStop);
@@ -245,12 +286,28 @@ async function ensure(b,c,item,p,shouldStop) {
     audioCache.retry.delete(k);
     await Promise.all([...temporary,retryKey].map(key=>fileDelete(key).catch(()=>{})));
   }
-  await backupCheckpoint(b,k);
+  if(inCloudBatch) {
+    // Drive writes share an index. Serialize those while generation overlaps.
+    const backup=()=>backupCheckpoint(b,k);
+    lastCloudBackup=lastCloudBackup.then(backup,backup);
+    await lastCloudBackup;
+  } else await backupCheckpoint(b,k);
   return {blob,item};
 }
 async function convertChapter(b,c,p,shouldStop,update) {
   const chunks=parts(b,c);
   let items=plan(b,c,p),done=0;
+  if(isCloud(p.model)) {
+    while(!shouldStop()){
+      const pass=await runCloudBatch(items,transferMode,shouldStop,
+        (item,halted)=>ensure(b,c,item,p,halted,true),update);
+      done+=pass.done;
+      if(!pass.replan || shouldStop()) break;
+      items=plan(b,c,p);
+      update();
+    }
+    return done;
+  }
   for(let i=0;i<items.length;i++) {
     if(shouldStop()) break;
     const item=items[i];
@@ -276,12 +333,13 @@ async function chapterAudio(b,c,p) {
   return blobs;
 }
 function lock(on){busy=on;updateLocks();$('stop').hidden=!on;$('chapters').disabled=on;$('settings').disabled=on;$('back').disabled=on;$('prevch').disabled=on||ci===0;$('nextch').disabled=on||ci===book.chapters.length-1;for(const k of ['play','prevseg','nextseg'])$(k).disabled=on;renderSegments();}
-async function batch(whole,resume=false){if(busy||exporting||!book)return;const b=book,old=resume?providerJob(b,providerFor(pref.model)):null;const p=old?.profile?{...old.profile}:profile(pref);whole=old?old.whole:whole;const target=old?old.chapter:ci,indices=whole?b.chapters.map((_,i)=>i):[target];const initial=countFor(b,indices,p);if(!initial.missing){toast('Âm thanh đã được tạo đầy đủ.');return;}if(!hasCredential(p)){toast('Nhập key cho '+modelLabel(p.model)+' trong Cài đặt.');return;}const detail=isCloud(p.model)?'':(' Dự kiến '+initial.requests+' lượt Gemini cho '+number(initial.chars)+' ký tự. Đoạn quá dài có thể cần thêm lượt.');
+async function batch(whole,resume=false){if(busy||exporting||!book)return;const b=book,old=resume?providerJob(b,providerFor(pref.model)):null;const p=old?.profile?{...old.profile}:profile(pref);whole=old?old.whole:whole;const target=old?old.chapter:ci,indices=whole?b.chapters.map((_,i)=>i):[target];const initial=countFor(b,indices,p);if(!initial.missing){toast('Âm thanh đã được tạo đầy đủ.');return;}if(!hasCredential(p)){toast('Nhập key cho '+modelLabel(p.model)+' trong Cài đặt.');return;}const detail=' Dự kiến '+initial.requests+' lượt '+(isCloud(p.model)?'Cloud TTS':'Gemini')+' cho '+number(initial.chars)+' ký tự.'+
+  (isCloud(p.model)&&transferMode==='fast'&&initial.requests>1?' Tối đa 2 lượt cùng lúc.':'')+' Đoạn quá dài có thể cần thêm lượt.';
 if(!confirm('Tạo sách nói bằng '+modelLabel(p.model)+'?'+detail+(initial.ready?' Dùng lại '+initial.ready+' đoạn đã có.':'')+' Có thể phát sinh phí. Giữ ứng dụng mở khi chuyển đổi.'))return;if(!sameProfile(p,pref)){activateProfile(p);b.ttsProfiles={...b.ttsProfiles,[providerFor(p.model)]:profile(p)};}stop=false;lock(true);let done=0;const job={whole,chapter:target,profile:p,state:'running',updated:Date.now()};setProviderJob(b,job);try{await saveBook(b);for(const c of indices){
   done+=await convertChapter(b,c,p,()=>stop,renderSegments);
   if(stop) break;
 }if(stop && !countFor(b,indices,p).missing) stop=false;job.state=stop?'paused':'complete';status(stop?'Đã tạm dừng. Đã lưu '+done+' đoạn mới. Bấm Tiếp tục chuyển đổi để làm phần còn thiếu.':'Hoàn thành '+done+' đoạn mới. Có thể xuất file audio.');}catch(e){job.state=e.paused?'paused':e.status===429?'quota':'error';job.retryAt=e.until||0;status('Đã tạm dừng: '+e.message+' Các đoạn đã lưu vẫn được giữ nguyên. Bấm Tiếp tục khi sẵn sàng.');}finally{job.updated=Date.now();try{await saveBook(b);await backupCheckpoint(b,null,true);}catch(e){report(e);}lock(false);}}
-act('make',()=>batch(false));act('all',()=>batch(true));act('resumejob',()=>batch(false,true));act('stop',()=>{stop=true;status('Sẽ tạm dừng sau lượt hiện tại…');});
+act('make',()=>batch(false));act('all',()=>batch(true));act('resumejob',()=>batch(false,true));act('stop',()=>{stop=true;status('Đang chờ các lượt đã gửi hoàn tất…');});
 function stepIndex(direction) {
   const current=itemAt(plan(),si);
   return direction>0?(current?.end??si+1):(current?.start??si)-1;
@@ -387,7 +445,7 @@ $('quotamode').onchange=showQuotaMode;
 function saveQuotaSettings(){const raw={mode:$('quotamode').value,models:{}};for(const [i,m] of MODELS.entries())raw.models[m]={rpm:$('qrpm'+i).value,rpd:$('qrpd'+i).value};quotaSettings=normalizedLimits(raw);localStorage.setItem('growread-quota-settings',JSON.stringify(quotaSettings));renderUsage();}
 function quotaStatus(message,preview){if(preview)$('samplestatus').textContent=message;else if(queueRunning)$('queuestatus').textContent=message;else status(message);}
 async function quotaLock(fn){return navigator.locks?.request?navigator.locks.request('growread-tts-quota-v702',fn):fn();}
-async function waitQuota(model,text,preview,shouldStop){while(true){if(shouldStop())throw pausedError();if(!navigator.onLine)throw Error('Mất kết nối mạng. Hãy tiếp tục khi có mạng.');const d=await quotaLock(()=>{refreshUsage();quotaSettings=normalizedLimits(readLocal('growread-quota-settings',quotaSettings));if(shouldStop())throw pausedError();const cloud=isCloud(model),cr=cloud?cloudRequestState(usage,text):null,r=cloud?{decision:cr,state:cr.state}:reserveUsage(usage,quotaSettings,model,text);if(r.decision.ok){localStorage.setItem(usageKey,JSON.stringify(r.state));usage=r.state;}return r.decision;});renderUsage();if(d.ok){quotaStatus('Đang gửi '+String(text).length+' ký tự tới '+modelLabel(model)+'…',preview);return;}if(d.kind==='daily'||d.kind==='remote')throw quotaError((d.kind==='daily'?'Đã đạt hạn mức ngày đã cấu hình.':'Google đã báo giới hạn, đang tạm dừng.')+' Có thể thử lại '+formatReset(d.until)+'.',d.until,d.kind);quotaStatus('Tiết kiệm API · chờ '+Math.max(1,Math.ceil((d.until-Date.now())/1000))+' giây trước lượt tiếp theo…',preview);await new Promise(resolve=>setTimeout(resolve,Math.max(50,Math.min(1000,d.until-Date.now()))));}}
+async function waitQuota(model,text,preview,shouldStop){while(true){if(shouldStop())throw pausedError();if(!navigator.onLine)throw Error('Mất kết nối mạng. Hãy tiếp tục khi có mạng.');const d=await quotaLock(()=>{refreshUsage();quotaSettings=normalizedLimits(readLocal('growread-quota-settings',quotaSettings));if(shouldStop())throw pausedError();const cloud=isCloud(model),cr=cloud?cloudRequestState(usage,text):null,r=cloud?{decision:cr,state:cr.state}:reserveUsage(usage,quotaSettings,model,text);if(r.decision.ok){localStorage.setItem(usageKey,JSON.stringify(r.state));usage=r.state;}return r.decision;});renderUsage();if(d.ok){quotaStatus('Đang gửi '+number(String(text).length)+' ký tự'+(isCloud(model)?' ('+number(cloudTextBytes(text))+' byte)':'')+' tới '+modelLabel(model)+'…',preview);return;}if(d.kind==='daily'||d.kind==='remote')throw quotaError((d.kind==='daily'?'Đã đạt hạn mức ngày đã cấu hình.':'Google đã báo giới hạn, đang tạm dừng.')+' Có thể thử lại '+formatReset(d.until)+'.',d.until,d.kind);quotaStatus('Tiết kiệm API · chờ '+Math.max(1,Math.ceil((d.until-Date.now())/1000))+' giây trước lượt tiếp theo…',preview);await new Promise(resolve=>setTimeout(resolve,Math.max(50,Math.min(1000,d.until-Date.now()))));}}
 async function rememberQuotaBlock(model,kind,seconds){return quotaLock(()=>{refreshUsage();usage=blockUsage(usage,model,kind,seconds);localStorage.setItem(usageKey,JSON.stringify(usage));renderUsage();return usage[model].blockedUntil;});}
 setInterval(renderUsage,15000);
 function markDirty(){dirty=true;}
@@ -396,7 +454,7 @@ if(key){const n=drive.audioName(key);if(!checkpointIndex.has(n)){const blob=awai
 
 function showLastSync(){$('drivelast').textContent=lastSync?'Đồng bộ gần nhất: '+new Date(lastSync).toLocaleString('vi-VN'):'Chưa ghi nhận lần đồng bộ hoàn tất trên máy này.';}
 for(const id of ['driveauto','drivewifi','drivevisible','autonext']){const el=$(id);el.checked=readLocal('growread-opt-'+id,id==='autonext');el.onchange=()=>{localStorage.setItem('growread-opt-'+id,JSON.stringify(el.checked));if(id==='drivevisible'){showVisibleLink();if(el.checked){if(drive.visibleAllowed()&&account)setupVisible().catch(e=>driveStatus(e.message));else driveStatus('Kết nối lại để cấp thêm drive.file.');}}if(id.startsWith('drive'))markDirty();};}
-function updateLocks(){const locked=busy||exporting||syncing||queueRunning||importing||visibleBusy;for(const id of ['navlibrary','navaudio','navlearn','navsettings','settings','tabread','tablisten','tabcloud','ttssettings','audiogemini','audiocloud','file','demo','recentopen','newgroup','archivepanel','queueadd','queueexport','geminilimit','importgemini','importchunks','importmode','driveconnect','drivedisconnect','drivesync','flashpanel','learnflash','mergepanel','audiomerge','statsjump'])$(id).disabled=locked;$('navqueue').disabled=busy||exporting||syncing||importing||visibleBusy;$('queuepause').disabled=!queueRunning;$('queuestart').disabled=locked;$('books').inert=locked;$('queuepick').inert=locked;$('queuecurrent').disabled=locked;$('driveid').disabled=locked;$('drivefolders').disabled=locked||!account||!drive.visibleAllowed()||!$('drivevisible').checked;for(const id of ['driveauto','drivewifi','drivevisible'])$(id).disabled=locked;}
+function updateLocks(){const locked=busy||exporting||syncing||queueRunning||importing||visibleBusy;for(const id of ['navlibrary','navaudio','navlearn','navsettings','settings','tabread','tablisten','tabcloud','ttssettings','audiogemini','audiocloud','file','demo','recentopen','newgroup','archivepanel','queueadd','queueexport','geminilimit','cloudmode','importgemini','importchunks','importmode','driveconnect','drivedisconnect','drivesync','flashpanel','learnflash','mergepanel','audiomerge','statsjump'])$(id).disabled=locked;$('navqueue').disabled=busy||exporting||syncing||importing||visibleBusy;$('queuepause').disabled=!queueRunning;$('queuestart').disabled=locked;$('books').inert=locked;$('queuepick').inert=locked;$('queuecurrent').disabled=locked;$('driveid').disabled=locked;$('drivefolders').disabled=locked||!account||!drive.visibleAllowed()||!$('drivevisible').checked;for(const id of ['driveauto','drivewifi','drivevisible'])$(id).disabled=locked;}
 function groups(){return [...new Set([...groupNames,...books.map(b=>b.collection).filter(Boolean)])].filter(x=>typeof x==='string'&&x.trim()).sort((a,b)=>a.localeCompare(b,'vi',{numeric:true}));}
 function renderGroups(){const gs=groups();for(const [id,first,label] of [['importgroup','','Chưa phân nhóm'],['groupfilter','*','Tất cả nhóm']]){const select=$(id),v=select.value;select.replaceChildren(new Option(label,first));if(id==='groupfilter')select.add(new Option('Chưa phân nhóm',''));for(const g of gs)select.add(new Option(g,g));select.value=[...select.options].some(o=>o.value===v)?v:first;}}
 act('newgroup',()=>{const name=prompt('Tên sách hoặc nhóm sách mới:')?.trim().slice(0,100);if(!name||name==='*')return;if(!groups().includes(name)){groupNames.push(name);localStorage.setItem('growread-groups',JSON.stringify(groupNames));}renderGroups();$('importgroup').value=name;$('groupfilter').value=name;archiveView=false;$('archivepanel').textContent='Lưu trữ';renderLibrary();});
@@ -424,11 +482,11 @@ for(const [id,p] of [['audiogemini','gemini'],['audiocloud','cloud']])act(id,()=
 function persistQueue(){localStorage.setItem('growread-queue',JSON.stringify(queue));}
 function addQueue(b,chapterIndex=null){if(!b||b.deleted)return;const p=profile(pref);if(queue.some(j=>j.bookId===b.id&&j.chapter===chapterIndex&&sameProfile(j.profile,p)&&j.state!=='complete'))return;queue.push({id:crypto.randomUUID(),bookId:b.id,chapter:chapterIndex,profile:p,state:'queued',autoExport:$('queueexport').checked});persistQueue();}
 function jobIndices(b,j){return j.chapter===null||j.chapter===undefined?b.chapters.map((_,i)=>i):[j.chapter].filter(i=>b.chapters[i]);}
-function renderQueue(){renderUsage();const pick=$('queuepick'),checked=new Set([...pick.querySelectorAll('input:checked')].map(x=>x.value));pick.replaceChildren();for(const b of orderBooks(books)){const label=document.createElement('label');label.className='queuepickrow';const input=document.createElement('input');input.type='checkbox';input.value=b.id;input.checked=checked.has(b.id);label.append(input,document.createTextNode((b.collection?b.collection+' / ':'')+b.title));pick.append(label);}const el=$('queueitems');el.replaceChildren();$('queuecount').textContent=queue.filter(j=>j.state!=='complete').length+' chờ';for(const [i,j] of queue.entries()){const b=books.find(x=>x.id===j.bookId&&!x.deleted);const n=b?countFor(b,jobIndices(b,j),j.profile):{ready:0,total:0};const states={queued:'Đang chờ',running:'Đang chuyển đổi',paused:'Tạm dừng',quota:'Tạm dừng: hạn mức',error:'Có lỗi',complete:'Hoàn thành',export:'Đã tạo audio; lỗi ghép MP3'};const {row,buttons}=cardRow(b?(b.collection?b.collection+' / ':'')+b.title:'Sách không có trên máy',(states[j.state]||j.state)+' · '+n.ready+'/'+n.total+' đoạn '+(!isCloud(j.profile.model)&&n.requests?'· ~'+n.requests+' lượt ':'')+'· '+modelLabel(j.profile.model)+' · '+j.profile.voice+(j.error?' · '+j.error:'')+(j.retryAt&&j.retryAt>Date.now()?' · Thử lại '+formatReset(j.retryAt):''));const progress=document.createElement('progress');progress.max=Math.max(1,n.total);progress.value=n.ready;row.insertBefore(progress,buttons);buttons.append(button('↑',()=>{queueMove(queue,i,-1);persistQueue();renderQueue();},queueRunning||i===0),button('↓',()=>{queueMove(queue,i,1);persistQueue();renderQueue();},queueRunning||i===queue.length-1),button('Bỏ',()=>{queue.splice(i,1);persistQueue();renderQueue();},queueRunning));el.append(row);}if(!el.children.length)el.textContent='Chưa có công việc. Chọn tài liệu ở trên.';updateLocks();}
+function renderQueue(){renderUsage();const pick=$('queuepick'),checked=new Set([...pick.querySelectorAll('input:checked')].map(x=>x.value));pick.replaceChildren();for(const b of orderBooks(books)){const label=document.createElement('label');label.className='queuepickrow';const input=document.createElement('input');input.type='checkbox';input.value=b.id;input.checked=checked.has(b.id);label.append(input,document.createTextNode((b.collection?b.collection+' / ':'')+b.title));pick.append(label);}const el=$('queueitems');el.replaceChildren();$('queuecount').textContent=queue.filter(j=>j.state!=='complete').length+' chờ';for(const [i,j] of queue.entries()){const b=books.find(x=>x.id===j.bookId&&!x.deleted);const n=b?countFor(b,jobIndices(b,j),j.profile):{ready:0,total:0};const states={queued:'Đang chờ',running:'Đang chuyển đổi',paused:'Tạm dừng',quota:'Tạm dừng: hạn mức',error:'Có lỗi',complete:'Hoàn thành',export:'Đã tạo audio; lỗi ghép MP3'};const {row,buttons}=cardRow(b?(b.collection?b.collection+' / ':'')+b.title:'Sách không có trên máy',(states[j.state]||j.state)+' · '+n.ready+'/'+n.total+' đoạn '+(n.requests?'· ~'+n.requests+' lượt ':'')+'· '+modelLabel(j.profile.model)+' · '+j.profile.voice+(j.error?' · '+j.error:'')+(j.retryAt&&j.retryAt>Date.now()?' · Thử lại '+formatReset(j.retryAt):''));const progress=document.createElement('progress');progress.max=Math.max(1,n.total);progress.value=n.ready;row.insertBefore(progress,buttons);buttons.append(button('↑',()=>{queueMove(queue,i,-1);persistQueue();renderQueue();},queueRunning||i===0),button('↓',()=>{queueMove(queue,i,1);persistQueue();renderQueue();},queueRunning||i===queue.length-1),button('Bỏ',()=>{queue.splice(i,1);persistQueue();renderQueue();},queueRunning));el.append(row);}if(!el.children.length)el.textContent='Chưa có công việc. Chọn tài liệu ở trên.';updateLocks();}
 act('queueadd',()=>{const selectedIds=[...$('queuepick').querySelectorAll('input:checked')].map(x=>x.value);for(const id of selectedIds)addQueue(books.find(b=>b.id===id));renderQueue();});
 act('queuecurrent',()=>{if(book){addQueue(book,ci);toast('Đã thêm chương vào hàng đợi.');}});
 async function buildFinal(b,c,p){const key=finalKey(b.id,c,p);if(await fileGet(key))return;const blobs=await chapterAudio(b,c,p);const blob=await encodeMp3(blobs,(i,n)=>{$('queuestatus').textContent='Đang ghép MP3: '+i+'/'+n;});const name=safeFilename(b.chapters.length===1?b.title:b.title+' - '+(c+1)+' - '+b.chapters[c].title).slice(0,115)+' - '+providerTitle(providerFor(p.model))+' - '+safeFilename(p.voice).slice(0,36)+'.mp3';const record={key,bookId:b.id,kind:'audio',name,blob,created:Date.now()};await filePut(record);markDirty();await autoVisibleRecord(record,b);}
-async function runQueue(){if(queueRunning||busy||syncing||book||importing||visibleBusy)return;const jobs=queue.filter(j=>j.state!=='complete');if(!jobs.length){toast('Không có việc đang chờ.');return;}const pendingJobs=jobs.filter(j=>{const b=books.find(x=>x.id===j.bookId&&!x.deleted);return b&&countFor(b,jobIndices(b,j),j.profile).missing>0;});const missingKey=pendingJobs.find(j=>!hasCredential(j.profile));if(missingKey){toast('Nhập key cho '+modelLabel(missingKey.profile.model)+' trong Cài đặt.');return;}if(!confirm(pendingJobs.length?'Chuyển đổi '+jobs.length+' công việc bằng '+[...new Set(pendingJobs.map(j=>modelLabel(j.profile.model)))].join(', ')+'? Chỉ gọi API cho đoạn còn thiếu. Có thể phát sinh phí.':'Ghép lại các đoạn đã lưu? Không cần gọi API.'))return;queueRunning=true;queueStop=false;updateLocks();renderQueue();try{for(const j of jobs){if(queueStop)break;const b=books.find(x=>x.id===j.bookId&&!x.deleted),indices=b?jobIndices(b,j):[];if(!b||!indices.length){j.state='error';j.error='Không tìm thấy sách/chương.';persistQueue();continue;}j.state='running';delete j.error;const p=j.profile;const job=setProviderJob(b,{whole:j.chapter==null,chapter:j.chapter??0,profile:p,state:'running',updated:Date.now()});await saveBook(b);persistQueue();renderQueue();try{for(const c of indices){await convertChapter(b,c,p,()=>queueStop,renderQueue);if(queueStop)break;if(j.autoExport){try{await buildFinal(b,c,p);}catch(e){j.state='export';j.error=e.message;throw e;}}}j.state=queueStop?'paused':'complete';}catch(e){if(j.state!=='export')j.state=e.paused?'paused':e.status===429?'quota':'error';j.retryAt=e.until||0;j.error=e.message;queueStop=true;}finally{job.state=j.state==='export'?'complete':j.state;job.updated=Date.now();await saveBook(b);persistQueue();renderQueue();await backupCheckpoint(b,null,true);}if($('driveauto').checked&&drive.connected()&&account&&readLocal('growread-drive-account',null))await syncNow(true,true);if(queueStop)break;}}catch(e){$('queuestatus').textContent=e.message;queueStop=true;}finally{for(const j of queue)if(j.state==='running')j.state='paused';persistQueue();queueRunning=false;renderQueue();$('queuestatus').textContent=queueStop?'Đã dừng. Các đoạn lưu thành công được giữ lại. Bấm tiếp tục khi sẵn sàng.':'Đã xử lý danh sách.';markDirty();}}
+async function runQueue(){if(queueRunning||busy||syncing||book||importing||visibleBusy)return;const jobs=queue.filter(j=>j.state!=='complete');if(!jobs.length){toast('Không có việc đang chờ.');return;}const pendingJobs=jobs.filter(j=>{const b=books.find(x=>x.id===j.bookId&&!x.deleted);return b&&countFor(b,jobIndices(b,j),j.profile).missing>0;});const missingKey=pendingJobs.find(j=>!hasCredential(j.profile));if(missingKey){toast('Nhập key cho '+modelLabel(missingKey.profile.model)+' trong Cài đặt.');return;}if(!confirm(pendingJobs.length?'Chuyển đổi '+jobs.length+' công việc bằng '+[...new Set(pendingJobs.map(j=>modelLabel(j.profile.model)))].join(', ')+'? Chỉ gọi API cho đoạn còn thiếu.'+(transferMode==='fast'&&pendingJobs.some(job=>isCloud(job.profile.model))?' Cloud TTS chạy tối đa 2 lượt cùng lúc.':'')+' Có thể phát sinh phí.':'Ghép lại các đoạn đã lưu? Không cần gọi API.'))return;queueRunning=true;queueStop=false;updateLocks();renderQueue();try{for(const j of jobs){if(queueStop)break;const b=books.find(x=>x.id===j.bookId&&!x.deleted),indices=b?jobIndices(b,j):[];if(!b||!indices.length){j.state='error';j.error='Không tìm thấy sách/chương.';persistQueue();continue;}j.state='running';delete j.error;const p=j.profile;const job=setProviderJob(b,{whole:j.chapter==null,chapter:j.chapter??0,profile:p,state:'running',updated:Date.now()});await saveBook(b);persistQueue();renderQueue();try{for(const c of indices){await convertChapter(b,c,p,()=>queueStop,renderQueue);if(queueStop)break;if(j.autoExport){try{await buildFinal(b,c,p);}catch(e){j.state='export';j.error=e.message;throw e;}}}j.state=queueStop?'paused':'complete';}catch(e){if(j.state!=='export')j.state=e.paused?'paused':e.status===429?'quota':'error';j.retryAt=e.until||0;j.error=e.message;queueStop=true;}finally{job.state=j.state==='export'?'complete':j.state;job.updated=Date.now();await saveBook(b);persistQueue();renderQueue();await backupCheckpoint(b,null,true);}if($('driveauto').checked&&drive.connected()&&account&&readLocal('growread-drive-account',null))await syncNow(true,true);if(queueStop)break;}}catch(e){$('queuestatus').textContent=e.message;queueStop=true;}finally{for(const j of queue)if(j.state==='running')j.state='paused';persistQueue();queueRunning=false;renderQueue();$('queuestatus').textContent=queueStop?'Đã dừng. Các đoạn lưu thành công được giữ lại. Bấm tiếp tục khi sẵn sàng.':'Đã xử lý danh sách.';markDirty();}}
 act('queuestart',runQueue);act('queuepause',()=>{queueStop=true;$('queuestatus').textContent='Sẽ dừng sau đoạn đang xử lý.';});
 setInterval(()=>{if(!$('driveauto').checked||!dirty||syncing||queueRunning||book||busy||exporting||importing||visibleBusy||document.hidden||document.querySelector('dialog[open]')||Date.now()-lastAttempt<45000)return;if(!drive.connected()||!account){driveStatus('Chưa kết nối hoặc phiên đã hết hạn.');return;}if(!readLocal('growread-drive-account',null)||!networkAllowed($('drivewifi').checked,navigator.connection)||!navigator.onLine)return;lastAttempt=Date.now();syncNow(true).catch(report);},12000);
 window.addEventListener('online',markDirty);document.addEventListener('visibilitychange',()=>{if(!document.hidden)markDirty();});

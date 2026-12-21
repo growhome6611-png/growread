@@ -2,7 +2,7 @@
   "outputDirectory": "public",
   "functions": {
     "api/tts.js": {
-      "maxDuration": 60
+      "maxDuration": 300
     },
     "api/study.js": {
       "maxDuration": 60

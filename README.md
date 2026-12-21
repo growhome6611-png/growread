@@ -1,4 +1,18 @@
-# GrowRead V6 — hướng dẫn triển khai và sử dụng
+# GrowRead V7.0.5 — Đọc và nghe sách
+
+## Tạo giọng Gemini cho tài liệu dài
+
+1. Chọn **Mỗi file = một tệp audio** khi nhập Word, EPUB hoặc TXT. Sách đã có sẵn có thể dùng ngay.
+2. Mở sách và chọn **Gemini**. Mục **Mỗi lượt Gemini** áp dụng cho cả thư viện trên thiết bị, kể cả các lượt tiếp tục và hàng đợi. Mặc định là 6.000 ký tự. Có thể chọn 4.000, 3.000 hoặc từng đoạn gốc.
+3. Xem số lượt dự kiến, bấm **Tạo cả tệp** hoặc **Tạo toàn bộ sách** rồi giữ ứng dụng mở. Khi bị ngắt, chọn **Tiếp tục chuyển đổi**. Mở **Xuất file âm thanh** để tải một tệp MP3 hoặc WAV.
+4. Âm thanh được lưu sau từng lượt. Hãy giữ nguyên trình duyệt, địa chỉ trang, mô hình, giọng và phong cách để dùng lại các phần đã có. Việc đổi độ dài lượt không xóa âm thanh. Các bản đọc dài được đánh dấu và phát theo nhóm đoạn.
+5. Mỗi thao tác có thể gọi nhiều lượt Gemini. Số lượt hiển thị là ước tính theo văn bản còn thiếu. Hạn mức trên máy gồm cả lượt nghe thử và yêu cầu lỗi. Google áp dụng hạn mức thực tế của dự án. Nếu đã cấu hình riêng, kiểm tra hạn mức trong AI Studio trước khi thay đổi.
+
+Khoảng chia gốc tiếp tục được dùng cho đánh dấu, bản dịch và Cloud TTS. Gemini ghép các đoạn liền nhau còn thiếu trong cùng một chương. Khóa WAV độc lập giữ số thứ tự cũ, khóa nhóm thêm hậu tố `|toN` với N là chỉ số kết thúc loại trừ. Ứng dụng đọc cả hai dạng và ghép đúng thứ tự khi xuất. Máy chủ truyền WAV dài theo luồng. Khi Gemini từ chối độ dài, ứng dụng chia nhỏ phần đó. Khi gặp lỗi 429 hoặc hết thời gian, ứng dụng dừng và giữ phần đã lưu.
+
+Kiểm thử bằng `npm test` và `npm run build`. Chạy `python tests/longform_smoke.py` với Playwright và Chromium để kiểm thử DOCX, tiếp tục sau lỗi, hàng đợi và xuất MP3/WAV. Có thể đặt biến `CHROMIUM_PATH` nếu dùng trình duyệt đã cài sẵn. Các kiểm thử này sử dụng âm thanh giả lập.
+
+## Hướng dẫn triển khai từ V6 và lịch sử cập nhật
 
 Phiên bản 6.0.0 là bản nâng cấp trực tiếp V2. Giữ nguyên tên cơ sở dữ liệu IndexedDB và khóa cache âm thanh, nên cập nhật cùng origin sẽ giữ dữ liệu. Nếu đổi tên miền, dữ liệu cũ không tự chuyển; hãy đồng bộ từ bản có hỗ trợ Drive. V1/V2 chưa có Drive.
 

@@ -3,3 +3,5 @@ async function run(mode,fn){const db=await open();return new Promise((resolve,re
 export const fileGet=k=>run('readonly',o=>o.get(k));
 export const filePut=v=>run('readwrite',o=>o.put(v));
 export const fileKeys=()=>run('readonly',o=>o.getAllKeys());
+
+export const fileDelete=k=>run('readwrite',o=>o.delete(k));

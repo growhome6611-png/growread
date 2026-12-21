@@ -24,3 +24,33 @@ main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}#bottomnav{position
 
 /* V7.0.4 independent audiobook engines */
 #reader,#listen,.audiocard,#audiopanel{min-width:0;max-width:100%}#title,#ctitle{overflow-wrap:anywhere;word-break:break-word;white-space:normal;line-height:1.35}#title{font-size:17px}.reader-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}.reader-tabs button{min-width:0;padding:8px 3px;min-height:52px;display:grid;align-content:center;gap:3px;font-size:12px;white-space:normal;overflow-wrap:anywhere}.reader-tabs small{font-size:10px;color:var(--muted)}.reader-tabs .active small{color:var(--accent)}.audio-tabs button{font-size:13px;min-width:0;padding:10px 4px;white-space:normal}.ttshead{display:flex;align-items:center;justify-content:space-between;gap:5px}.ttshead .eyebrow{font-size:10px;overflow-wrap:anywhere}.ttshead button{font-size:12px;padding:6px;white-space:nowrap}.nowlabels{display:grid;gap:2px;min-width:0;overflow-wrap:anywhere}.nowlabels small{color:var(--accent);font-weight:700}.chapterbar select{min-width:0;max-width:100%}.audiocard .actions button{white-space:normal;min-width:0;overflow-wrap:anywhere}
+
+#moretools{display:none}
+.readlength summary{cursor:pointer;color:#d5e4df;font-size:12px;padding:5px 0}
+#geminiplan{background:var(--soft);border-radius:14px;padding:10px 12px;margin:12px 0;color:var(--ink)}
+#geminiplan label{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:14px;font-weight:650;flex-wrap:wrap}
+#geminiplan select{min-width:0;max-width:100%;padding:7px 10px;font-weight:600;border:1px solid var(--line);background:var(--paper)}
+#geminiestimate{font-size:13px;margin:6px 0 0;line-height:1.5;overflow-wrap:anywhere}
+#geminiestimate.lowquota{font-weight:650;color:#8e4300}
+.dark #geminiestimate.lowquota{color:#ffcc99}
+.segment strong{display:block;font-size:12px;color:var(--accent);margin-bottom:4px}
+
+#conversioninfo:empty{display:none}
+#reader.listening.onechapter .chapterbar,#reader.listening.onechapter #ctitle{display:none}
+#reader.listening .audiocard{padding-top:7px}
+#reader.listening #audioinfo{margin:3px 0 5px}
+#reader.listening .player:not(:has(audio[src])) audio{display:none}
+@media(max-width:600px){
+  #reader.listening:not(.toolsopen) .readtools{display:none}
+  #reader.listening #moretools{display:block;font-size:13px;padding:7px 6px}
+  #reader.listening .readhead button{padding-inline:8px}
+  #reader.listening .player:not(:has(audio[src])){bottom:calc(64px + env(safe-area-inset-bottom));padding-top:6px}
+  #reader.listening .audiocard .actions{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #reader.listening .audiocard .actions button{padding:9px 5px;font-size:13px}
+  #reader.listening .audiocard .actions #stop:not([hidden]){grid-column:1/-1;grid-row:1}
+  #reader.listening .audiocard .actions #resumejob:not([hidden]){grid-column:1/-1}
+  #reader.listening .audiocard .actions #all:not([hidden]){grid-column:1/-1;grid-row:1}
+}
+@media(max-height:740px){
+  #reader.listening .player:not(:has(audio[src])){position:static}
+}

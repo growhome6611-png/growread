@@ -1,4 +1,16 @@
-# GrowRead V7.0.6 — Đọc và nghe sách
+# GrowRead V7.0.7 — Đọc và nghe sách
+
+## Xuất một MP3 cho sách dài
+
+Khi đã đủ âm thanh, vào đúng sách, nhà cung cấp và giọng đã dùng. Mở **Xuất file âm thanh** rồi chọn **Xuất một file MP3** hoặc **Xuất toàn bộ thành 1 MP3**. Số tệp WAV có thể ít hơn số đoạn văn vì một lượt tạo giọng có thể đọc nhiều đoạn. Bước xuất dùng âm thanh đã lưu trên máy, không gửi yêu cầu tạo giọng.
+
+- Giữ ứng dụng ở phía trước. GrowRead sẽ yêu cầu giữ màn hình sáng nếu thiết bị cho phép. Để ngắt chủ động, chọn **Tạm dừng ghép** và đợi ứng dụng lưu xong tệp đang xử lý.
+- Sau khi mở lại trên cùng máy và cùng trình duyệt, chọn **Tiếp tục xuất MP3**. Nếu ứng dụng bị đóng đột ngột, phần chưa kịp lưu sẽ được ghép lại từ WAV. Các bản ghép dở chỉ có trên máy đó. Không xóa dữ liệu trang web.
+- Khi hoàn tất, GrowRead tải tệp xuống và lưu một bản trong **Sách nói** nếu đủ dung lượng. Có thể bấm **Tải lại MP3**. Với sách dài, cần chừa chỗ cho các phần tạm, bản MP3 hoàn chỉnh và tệp tải xuống.
+- Âm thanh được xử lý trong trình duyệt bằng [LAME](https://lame.sourceforge.io/) qua [wasm-media-encoders](https://github.com/arseneyr/wasm-media-encoders) và dùng lamejs dự phòng. Ứng dụng đóng gói sẵn các thư viện khi build. Dữ liệu PCM được chuyển tối đa 4 giây mỗi lượt. Các phần MP3 64 kb/s được chốt ở ranh giới tệp WAV sau khoảng 3 phút âm thanh hoặc 32 tệp. Có thể có khoảng nghỉ rất ngắn giữa các phần. Khi lưu thành công, ứng dụng xóa phần tạm của bản ghép đó và giữ lại toàn bộ WAV gốc.
+- Công cụ **Gộp audio** dành cho file chọn từ máy cũng dùng bộ mã hóa trên. Chức năng tiếp tục sau khi mở lại áp dụng cho sách đã lưu trong GrowRead. Với file ngoài cần giải mã toàn bộ, vẫn có giới hạn 100 MB và 256 MiB PCM cho từng file đầu vào.
+
+Sau khi cài các gói và chạy `npm run build`, chạy `python tests/mp3_smoke.py` với Playwright, Chromium và ffprobe. Đặt `SECONDS_PER_SEGMENT=48` để thử 623 tệp nguồn tương ứng 663 đoạn, tổng cộng 8 giờ 50 phút 24 giây âm thanh mô phỏng. Không cần khóa API.
 
 ## Tăng tốc Google Cloud Text-to-Speech
 

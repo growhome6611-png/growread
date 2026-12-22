@@ -67,3 +67,13 @@ main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}#bottomnav{position
   #reader.listening .reader-tabs button{font-size:11.5px}
 }
 @media(max-width:339px){#cloudmode{width:100%}}
+
+/* MP3 export has its own progress, separate from the speech quota. */
+#mp3job{padding:13px;border-radius:14px;background:var(--soft);margin:10px 0;scroll-margin:100px 0 190px}
+#mp3job .jobtitle{display:flex;align-items:baseline;justify-content:space-between;color:var(--accent);gap:8px;font-size:16px}
+#mp3progress{display:block;width:100%;height:10px;margin:10px 0}
+#mp3job #mp3detail{font-size:13px;font-variant-numeric:tabular-nums}
+#mp3job #mp3hint,.exporthint{font-size:13px;line-height:1.5;margin:7px 0 10px;color:var(--muted)}
+#reader.writing :is(#convertactions,#cloudplan,#geminiplan,#conversioninfo,.exportdetails,.player){display:none}
+#exportdownload{display:block;margin:10px 0;text-align:center;padding:12px 8px;border-radius:12px;text-decoration:none;font-size:14px}
+#reader #mp3pause{background:var(--paper);font-size:14px;font-weight:600}
